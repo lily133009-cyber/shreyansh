@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>Carnival Aim Trainer ELITE</title>
+<style>
+body { margin:0; overflow:hidden; background:black; font-family:monospace; color:white;}
+#menu, #gameover {
+  position:absolute;
+  top:50%; left:50%;
+  transform:translate(-50%,-50%);
+  text-align:center;
+}
+button { padding:10px 20px; margin:5px; font-size:16px; }
+#leaderboard {
+  margin-top:15px;
+  text-align:left;
+}
+#crosshair {
+  position:absolute;
+  top:50%; left:50%;
+  width:20px; height:20px;
+  margin-left:-10px; margin-top:-10px;
+  display:none;
+}
+#crosshair:before,#crosshair:after{
+ content:''; position:absolute; background:white;
+}
+#crosshair:before{left:9px;top:0;width:2px;height:20px;}
+#crosshair:after{top:9px;left:0;width:20px;height:2px;}
+#ui{
+ position:absolute;
+ top:10px; left:10px;
+ display:none;
+}
+canvas{display:block;}
+</style>
+</head>
+<body>
+
+<div id="menu">
+<h1>🎪 Carnival Aim Trainer</h1>
+<button onclick="startGame()">PLAY</button>
+<h3>Leaderboard</h3>
+<div id="leaderboard"></div>
+</div>
+
+<div id="ui">
+Score: <span id="score">0</span><br>
+Accuracy: <span id="accuracy">100%</span><br>
+Time: <span id="time">30</span>s
+</div>
+
+<div id="gameover" style="display:none;">
+<h2>Game Over</h2>
+<p id="finalStats"></p>
+<button onclick="location.reload()">Play Again</button>
+</div>
+
+<div id="crosshair"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+
+// ===== SCENE =====
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x000022);
+
+const camera = new THREE.PerspectiveCamera(75,innerWidth/innerHeight,0.1,1000);
+camera.position.z=5;
+
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth,innerHeight);
+document.body.appendChild(renderer.domElement);
+
+scene.add(new THREE.AmbientLight(0xffffff,0.8));
+
+// ===== GAME VARS =====
+let score=0, shots=0, hits=0;
+let timeLeft=30;
+let playing=false;
+let targets=[];
+
+// ===== START GAME =====
+function startGame(){
+ document.getElementById("menu").style.display="none";
+ document.getElementById("ui").style.display="block";
+ document.getElementById("crosshair").style.display="block";
+ document.body.requestPointerLock();
+ playing=true;
+ spawnTargets();
+}
+
+// ===== TARGET =====
+function createTarget(){
+ const group=new THREE.Group();
+
+ const board=new THREE.Mesh(
+  new THREE.CircleGeometry(1.2,64),
+  new THREE.MeshStandardMaterial({color:0xffffff})
+ );
+ board.position.y=1;
+ group.add(board);
+
+ const red=new THREE.Mesh(
+  new THREE.RingGeometry(0.4,0.7,64),
+  new THREE.MeshStandardMaterial({color:0xff0000,side:THREE.DoubleSide})
+ );
+ red.rotation.x=Math.PI;
+ red.position.y=1.01;
+ group.add(red);
+
+ group.position.set((Math.random()-0.5)*8,-1,-8-Math.random()*4);
+ scene.add(group);
+ return group;
+}
+
+function spawnTargets(){
+ targets.forEach(t=>scene.remove(t));
+ targets=[];
+ for(let i=0;i<3;i++) targets.push(createTarget());
+}
+
+// ===== SHOOTING =====
+const raycaster=new THREE.Raycaster();
+
+document.addEventListener("mousedown",()=>{
+ if(!playing) return;
+
+ shots++;
+ raycaster.setFromCamera(new THREE.Vector2(0,0),camera);
+
+ targets.forEach((t,i)=>{
+  let hit=raycaster.intersectObjects(t.children);
+  if(hit.length>0){
+   hits++;
+   score+=10;
+   document.getElementById("score").innerText=score;
+   scene.remove(t);
+   targets[i]=createTarget();
+  }
+ });
+
+ updateAccuracy();
+});
+
+function updateAccuracy(){
+ let acc=shots>0?((hits/shots)*100).toFixed(1):100;
+ document.getElementById("accuracy").innerText=acc+"%";
+}
+
+// ===== TIMER =====
+setInterval(()=>{
+ if(!playing) return;
+
+ if(timeLeft>0){
+  timeLeft--;
+  document.getElementById("time").innerText=timeLeft;
+ }else{
+  endGame();
+ }
+},1000);
+
+// ===== END GAME =====
+function endGame(){
+ playing=false;
+ document.exitPointerLock();
+ document.getElementById("ui").style.display="none";
+ document.getElementById("crosshair").style.display="none";
+ document.getElementById("gameover").style.display="block";
+
+ let acc=((hits/shots)*100).toFixed(1);
+ document.getElementById("finalStats").innerText=
+  "Final Score: "+score+" | Accuracy: "+acc+"%";
+
+ saveScore(score,acc);
+ showLeaderboard();
+}
+
+// ===== LEADERBOARD =====
+function saveScore(score,acc){
+ let board=JSON.parse(localStorage.getItem("aimLeaderboard"))||[];
+ board.push({score:score,accuracy:acc});
+ board.sort((a,b)=>b.score-a.score);
+ board=board.slice(0,5);
+ localStorage.setItem("aimLeaderboard",JSON.stringify(board));
+}
+
+function showLeaderboard(){
+ let board=JSON.parse(localStorage.getItem("aimLeaderboard"))||[];
+ let html="";
+ board.forEach((p,i)=>{
+  html+=`${i+1}. Score: ${p.score} | Acc: ${p.accuracy}%<br>`;
+ });
+ document.getElementById("leaderboard").innerHTML=html;
+}
+
+showLeaderboard();
+
+// ===== MOUSE LOOK =====
+document.addEventListener("mousemove",e=>{
+ if(document.pointerLockElement===document.body){
+  camera.rotation.y-=e.movementX*0.002;
+  camera.rotation.x-=e.movementY*0.002;
+ }
+});
+
+// ===== ANIMATE =====
+function animate(){
+ requestAnimationFrame(animate);
+ targets.forEach(t=>{
+  t.position.x+=Math.sin(Date.now()*0.002)*0.02;
+ });
+ renderer.render(scene,camera);
+}
+animate();
+
+</script>
+</body>
+</html>
